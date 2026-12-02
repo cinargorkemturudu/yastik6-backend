@@ -146,4 +146,35 @@ public class PriceProcessorTests
 
         result.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task ProcessPricesAsync_ChangeRate_ComparesMidToMid_NotAskToMid()
+    {
+        var store = new PriceSnapshotStore();
+        var processor = CreateProcessor(store, out var previousCloseStore);
+        // Previous close is stored as the mid price when LastPrice is null (see PriceHistoryRepository).
+        previousCloseStore.Setup(s => s.GetPreviousClose("AYAR_14")).Returns(3850m);
+        var rawPrices = new List<LatestPriceResponse> { MakePrice("AYAR_14", bid: 3300m, ask: 4400m) };
+
+        var result = await processor.ProcessPricesAsync(rawPrices, "Harem", isMarketOpen: true);
+
+        // mid = 3850 -> flat. Comparing the ask (4400) would have reported +14.29%.
+        result.Should().ContainSingle().Which.ChangeRate.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task ProcessPricesAsync_ChangeRate_UsesLastPrice_WhenAvailable()
+    {
+        var store = new PriceSnapshotStore();
+        var processor = CreateProcessor(store, out var previousCloseStore);
+        previousCloseStore.Setup(s => s.GetPreviousClose("THYAO.IS")).Returns(100m);
+        var rawPrices = new List<LatestPriceResponse>
+        {
+            MakePrice("THYAO.IS", bid: 100m, ask: 110m, type: "STOCK", lastPrice: 105m)
+        };
+
+        var result = await processor.ProcessPricesAsync(rawPrices, "YahooBist", isMarketOpen: true);
+
+        result.Should().ContainSingle().Which.ChangeRate.Should().Be(5m);
+    }
 }
