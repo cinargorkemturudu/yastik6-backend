@@ -71,7 +71,7 @@ public sealed class PriceProcessor : IPriceProcessor
                         IsMarketOpen = isMarketOpen,
                         AsOfUtc = price.AsOfUtc.ToUniversalTime(),
                         ValidUntilUtc = price.ValidUntilUtc.ToUniversalTime(),
-                        ChangeRate = CalculateChangeRate(price.ProductCode, price.Ask, price.ChangeRate)
+                        ChangeRate = CalculateChangeRate(price)
                     });
                 }
                 continue;
@@ -122,7 +122,7 @@ public sealed class PriceProcessor : IPriceProcessor
             // 6. AĞIR MATEMATİK: Sadece Kalkanı geçen tertemiz veriler için çalıştır
             finalPrice = finalPrice with
             {
-                ChangeRate = CalculateChangeRate(finalPrice.ProductCode, finalPrice.Ask, finalPrice.ChangeRate),
+                ChangeRate = CalculateChangeRate(finalPrice),
                 AsOfUtc = finalPrice.AsOfUtc.ToUniversalTime(),
                 ValidUntilUtc = finalPrice.ValidUntilUtc.ToUniversalTime(),
                 IsMarketOpen = isMarketOpen
@@ -136,12 +136,16 @@ public sealed class PriceProcessor : IPriceProcessor
 
     // Önceki kapanış varsa ona göre; yoksa (henüz rollover çalışmadıysa) sağlayıcının
     // kendi (genelde 0 olan) ham ChangeRate'ine geri düşer.
-    private decimal CalculateChangeRate(string productCode, decimal currentAsk, decimal fallbackRate)
+    // Kapanış deposu LastPrice ?? (Ask + Bid) / 2 saklar (bkz. GetPreviousClosePricesAsync);
+    // güncel fiyatı da aynı referansla kıyaslıyoruz. Ask ile kıyaslamak, spread'in yarısını
+    // sahte değişim olarak ekliyordu (14 Ayar: %15, gerçekte <%1).
+    private decimal CalculateChangeRate(LatestPriceResponse price)
     {
-        var previousClose = _previousCloseStore.GetPreviousClose(productCode);
+        var previousClose = _previousCloseStore.GetPreviousClose(price.ProductCode);
+        var current = price.LastPrice is > 0m ? price.LastPrice.Value : (price.Ask + price.Bid) / 2m;
         var changeRate = previousClose.HasValue && previousClose.Value > 0
-            ? ((currentAsk - previousClose.Value) / previousClose.Value) * 100m
-            : fallbackRate;
+            ? ((current - previousClose.Value) / previousClose.Value) * 100m
+            : price.ChangeRate;
 
         return Math.Round(changeRate, 2);
     }
